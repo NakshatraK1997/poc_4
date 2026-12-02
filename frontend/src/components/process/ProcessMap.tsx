@@ -160,7 +160,7 @@ export default function ProcessMap({
       >
         <Background />
         <Controls showInteractive={false} />
-        <MiniMap pannable zoomable />
+        <MiniMap pannable zoomable style={{ width: 110, height: 70 }} />
       </ReactFlow>
     </div>
   )

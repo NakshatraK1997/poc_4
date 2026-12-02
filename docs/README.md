@@ -8,6 +8,7 @@ Upload an SOP, extract its text, map the current process, find bottlenecks and o
 | 2 | [stage-2-process-mapper.md](stage-2-process-mapper.md) | AI turns SOP text into a validated process graph, rendered with React Flow |
 | 3 | [stage-3-bottlenecks-opportunities.md](stage-3-bottlenecks-opportunities.md) | Two AI agents: bottleneck findings and improvement recommendations, with human review |
 | 4 | [stage-4-simulation-future-state.md](stage-4-simulation-future-state.md) | Simulation, future-state workflow, current-vs-future comparison, assessment summary |
+| 5 | [stage-5-integration-demo.md](stage-5-integration-demo.md) | Integration testing, bug fixes, demo SOPs and walkthrough |
 
 ## Architecture
 

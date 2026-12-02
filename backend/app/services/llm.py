@@ -47,26 +47,39 @@ class GroqProvider:
     def complete_json(self, system: str, user: str) -> str:
         import groq
 
-        try:
-            client = groq.Groq(api_key=self._key, timeout=self._timeout, max_retries=0)
-            res = client.chat.completions.create(
-                model=self._model,
-                messages=[{"role": "system", "content": system}, {"role": "user", "content": user}],
-                response_format={"type": "json_object"},
-                temperature=0,
-            )
-        except groq.RateLimitError as exc:
-            wait = re.search(r"try again in ([\d.]+)s", str(exc))
-            raise ProviderError(
-                self.name, "rate_limit", "rate limit reached", float(wait.group(1)) if wait else None
-            ) from exc
-        except groq.APITimeoutError as exc:
-            raise ProviderError(self.name, "timeout", "request timed out") from exc
-        except groq.APIConnectionError as exc:
-            raise ProviderError(self.name, "unavailable", "could not connect") from exc
-        except groq.APIStatusError as exc:
-            raise ProviderError(self.name, "error", f"HTTP {exc.status_code}") from exc
-        return res.choices[0].message.content or ""
+        extra = {}
+        if "gpt-oss" in self._model:
+            # gpt-oss is a reasoning model: at default effort it can spend its whole completion budget on reasoning
+            # and return truncated JSON (finish_reason "length" / HTTP 400 json_validate_failed).
+            extra["reasoning_effort"] = "low"
+        client = groq.Groq(api_key=self._key, timeout=self._timeout, max_retries=0)
+        for attempt in (1, 2):
+            try:
+                res = client.chat.completions.create(
+                    model=self._model,
+                    messages=[{"role": "system", "content": system}, {"role": "user", "content": user}],
+                    response_format={"type": "json_object"},
+                    temperature=0,
+                    **extra,
+                )
+                return res.choices[0].message.content or ""
+            except groq.RateLimitError as exc:
+                wait = re.search(r"try again in ([\d.]+)s", str(exc))
+                raise ProviderError(
+                    self.name, "rate_limit", "rate limit reached", float(wait.group(1)) if wait else None
+                ) from exc
+            except groq.APITimeoutError as exc:
+                raise ProviderError(self.name, "timeout", "request timed out") from exc
+            except groq.APIConnectionError as exc:
+                raise ProviderError(self.name, "unavailable", "could not connect") from exc
+            except groq.APIStatusError as exc:
+                # Groq rejects malformed model output with HTTP 400 json_validate_failed; sampling is not
+                # deterministic, so one more attempt usually succeeds.
+                if exc.status_code == 400 and "json_validate_failed" in str(exc) and attempt == 1:
+                    log.warning("Groq returned invalid JSON (json_validate_failed); retrying once")
+                    continue
+                raise ProviderError(self.name, "error", f"HTTP {exc.status_code}") from exc
+        raise AssertionError("unreachable")
 
 
 class GeminiProvider:

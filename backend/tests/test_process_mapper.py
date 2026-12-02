@@ -217,3 +217,42 @@ def test_retry_prompt_does_not_resend_full_sop():
     spy = Spy("fake", [bad, json.dumps(VALID)])
     map_process("SOPTEXT " * 2000, LLMClient([spy]))
     assert len(seen[1]) < len(seen[0]) / 2 and "Previous answer" in seen[1]
+
+
+def test_groq_retries_once_on_json_validate_failed(monkeypatch):
+    """Groq answers malformed model output with HTTP 400 json_validate_failed; one retry should recover."""
+    import sys
+    import types
+
+    from app.config import Settings
+    from app.services.llm import GroqProvider
+
+    calls = []
+
+    class FakeStatusError(Exception):
+        def __init__(self):
+            super().__init__("Error code: 400 - json_validate_failed")
+            self.status_code = 400
+
+    class Fake(types.ModuleType):
+        RateLimitError = type("RateLimitError", (Exception,), {})
+        APITimeoutError = type("APITimeoutError", (Exception,), {})
+        APIConnectionError = type("APIConnectionError", (Exception,), {})
+        APIStatusError = FakeStatusError
+
+        class Groq:
+            def __init__(self, **kw):
+                self.chat = types.SimpleNamespace(completions=types.SimpleNamespace(create=self.create))
+
+            def create(self, **kw):
+                calls.append(kw)
+                if len(calls) == 1:
+                    raise FakeStatusError()
+                msg = types.SimpleNamespace(content='{"ok": true}')
+                return types.SimpleNamespace(choices=[types.SimpleNamespace(message=msg)])
+
+    monkeypatch.setitem(sys.modules, "groq", Fake("groq"))
+    s = Settings(_env_file=None, groq_api_key="k", groq_model="openai/gpt-oss-120b")
+    assert GroqProvider(s).complete_json("s", "u") == '{"ok": true}'
+    assert len(calls) == 2
+    assert calls[0]["reasoning_effort"] == "low"

@@ -1,0 +1,32 @@
+SOP-AP-014: Supplier Invoice Processing (Accounts Payable)
+Owner: Finance Operations. Version 3.2
+
+1. Purpose
+This procedure describes how supplier invoices are received, checked, approved and paid.
+
+2. Receipt
+2.1 Suppliers email invoices to ap@company.example. The AP Clerk checks the shared mailbox twice per day (morning and 3 pm).
+2.2 The AP Clerk downloads each PDF attachment, renames it using the convention SUPPLIER_INVOICENO_DATE and saves it to the shared drive. This takes about 5 minutes per invoice.
+2.3 Paper invoices received by post are scanned by the Office Administrator and forwarded to the AP Clerk.
+
+3. Data entry
+3.1 The AP Clerk manually keys the supplier name, invoice number, date, amount, tax and PO number into the ERP. Average 10 minutes per invoice.
+3.2 The Clerk checks that the supplier exists in the vendor master. If not, a new vendor request is sent to Procurement, which takes 2 to 3 days.
+
+4. Three-way match
+4.1 The AP Clerk compares the invoice against the purchase order and the goods receipt note in the ERP.
+4.2 If quantity or price differs by more than 2%, the invoice is flagged as an exception and emailed to the Purchasing Officer. Responses often take 3 to 5 days and are tracked in a personal spreadsheet.
+4.3 If all three documents match, the invoice proceeds to approval.
+
+5. Approval
+5.1 Invoices under 1,000 USD are approved by the AP Supervisor. Invoices of 1,000 USD or more require approval by the Finance Manager.
+5.2 Approval requests are sent by email. Approvers frequently take 2 days to respond; reminders are sent manually by the Clerk.
+5.3 Rejected invoices are returned to the supplier with a written explanation by the AP Clerk.
+
+6. Payment
+6.1 Every Thursday the AP Supervisor builds the payment run in the ERP from all approved invoices.
+6.2 The Finance Manager reviews and authorises the payment run in the bank portal.
+6.3 The AP Clerk sends remittance advice emails to suppliers and archives the invoice package.
+
+7. Controls
+Duplicate invoices are detected only by the Clerk's memory and a manual search of invoice numbers. Month-end reconciliation of the AP ledger is performed by the Senior Accountant and takes about 2 days.
