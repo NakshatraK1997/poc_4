@@ -1,4 +1,8 @@
-"""Provider-agnostic LLM wrapper (Groq, Gemini) with a configurable primary and fallback."""
+"""Provider-agnostic LLM wrapper with a configurable primary and fallback.
+
+Built-in names: groq, gemini (GROQ_* / GEMINI_* settings). Any other name is a custom provider defined in .env as
+LLM_<NAME>_TYPE (openai_compatible | anthropic | gemini | groq), _API_KEY, _MODEL and, for openai_compatible, _BASE_URL.
+"""
 import logging
 import re
 import time
@@ -120,7 +124,145 @@ class GeminiProvider:
         return res.text or ""
 
 
+def _strip_fences(text: str) -> str:
+    """Some models wrap JSON in ```json fences even when asked not to."""
+    m = re.fullmatch(r"\s*```(?:json)?\s*(.*?)\s*```\s*", text, re.DOTALL | re.IGNORECASE)
+    return m.group(1) if m else text
+
+
+def _api_error_detail(res) -> str:
+    """The provider's own error message (Anthropic and OpenAI-style bodies), so failures are diagnosable."""
+    try:
+        err = res.json().get("error")
+        msg = err.get("message") if isinstance(err, dict) else err
+    except (ValueError, AttributeError):
+        return ""
+    return f" - {str(msg)[:300]}" if msg else ""
+
+
+def _http_post(name: str, url: str, headers: dict, payload: dict, timeout: float) -> dict:
+    """POST JSON and map transport and HTTP failures to ProviderError."""
+    import httpx
+
+    try:
+        res = httpx.post(url, headers=headers, json=payload, timeout=timeout)
+    except httpx.TimeoutException as exc:
+        raise ProviderError(name, "timeout", "request timed out") from exc
+    except httpx.TransportError as exc:
+        raise ProviderError(name, "unavailable", "could not connect") from exc
+    if res.status_code == 429:
+        try:
+            retry_after: float | None = float(res.headers.get("retry-after", ""))
+        except ValueError:
+            retry_after = None
+        raise ProviderError(name, "rate_limit", "rate limit reached", retry_after)
+    if res.status_code in (500, 502, 503, 504, 529):
+        raise ProviderError(name, "unavailable", f"HTTP {res.status_code}")
+    if res.status_code >= 400:
+        raise ProviderError(name, "error", f"HTTP {res.status_code}{_api_error_detail(res)}")
+    try:
+        return res.json()
+    except ValueError as exc:
+        raise ProviderError(name, "error", "response was not JSON") from exc
+
+
+class OpenAICompatibleProvider:
+    """Any endpoint that speaks the OpenAI chat-completions API: OpenAI, OpenRouter, Together, Mistral, Ollama, ..."""
+
+    def __init__(self, name: str, base_url: str, api_key: str, model: str, timeout: float, json_mode: bool = True):
+        self.name = name
+        if not base_url or not model:
+            raise ProviderError(name, "not_configured", f"LLM_{name.upper()}_BASE_URL and LLM_{name.upper()}_MODEL must be set")
+        self._url = base_url.rstrip("/") + "/chat/completions"
+        self._key = api_key  # may be empty for local servers such as Ollama
+        self._model = model
+        self._timeout = timeout
+        self._json_mode = json_mode
+
+    def complete_json(self, system: str, user: str) -> str:
+        payload: dict = {
+            "model": self._model,
+            "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
+            "temperature": 0,
+        }
+        if self._json_mode:
+            payload["response_format"] = {"type": "json_object"}
+        headers = {"Authorization": f"Bearer {self._key}"} if self._key else {}
+        data = _http_post(self.name, self._url, headers, payload, self._timeout)
+        try:
+            return _strip_fences(data["choices"][0]["message"]["content"] or "")
+        except (KeyError, IndexError, TypeError) as exc:
+            raise ProviderError(self.name, "error", "unexpected response shape") from exc
+
+
+class AnthropicProvider:
+    """Claude via the native Messages API."""
+
+    API_URL = "https://api.anthropic.com/v1/messages"
+
+    def __init__(
+        self, name: str, api_key: str, model: str, timeout: float, max_tokens: int = 8192, workspace_id: str = ""
+    ):
+        self.name = name
+        if not api_key or not model:
+            raise ProviderError(name, "not_configured", f"LLM_{name.upper()}_API_KEY and LLM_{name.upper()}_MODEL must be set")
+        self._key = api_key
+        self._workspace_id = workspace_id  # only needed for API keys that are not scoped to a workspace
+        self._model = model
+        self._timeout = timeout
+        self._max_tokens = max_tokens
+
+    def complete_json(self, system: str, user: str) -> str:
+        payload = {
+            "model": self._model,
+            "max_tokens": self._max_tokens,
+            # No `temperature`: newer Claude models reject it as deprecated (HTTP 400).
+            "system": system + "\n\nRespond with a single valid JSON object only, no prose or code fences.",
+            "messages": [{"role": "user", "content": user}],
+        }
+        headers = {"x-api-key": self._key, "anthropic-version": "2023-06-01"}
+        if self._workspace_id:
+            headers["anthropic-workspace-id"] = self._workspace_id
+        data = _http_post(self.name, self.API_URL, headers, payload, self._timeout)
+        try:
+            text = "".join(b.get("text", "") for b in data["content"] if b.get("type") == "text")
+        except (KeyError, TypeError, AttributeError) as exc:
+            raise ProviderError(self.name, "error", "unexpected response shape") from exc
+        return _strip_fences(text)
+
+
 _PROVIDERS = {"groq": GroqProvider, "gemini": GeminiProvider}
+_CUSTOM_TYPES = ("openai_compatible", "anthropic", "gemini", "groq")
+
+
+def _build_provider(name: str, s: Settings) -> Provider:
+    """Built-in names use the GROQ_*/GEMINI_* settings; any other name is read from LLM_<NAME>_* settings."""
+    if name in _PROVIDERS:
+        return _PROVIDERS[name](s)
+    ptype = s.custom_provider_setting(name, "type").lower()
+    if not ptype:
+        raise ProviderError(
+            name,
+            "not_configured",
+            f"unknown provider: use groq, gemini, or define LLM_{name.upper()}_TYPE ({' | '.join(_CUSTOM_TYPES)})",
+        )
+
+    def get(field: str) -> str:
+        return s.custom_provider_setting(name, field)
+
+    timeout = s.llm_timeout_seconds
+    if ptype == "openai_compatible":
+        json_mode = get("json_mode").lower() not in ("off", "false", "0", "prompt_only")
+        return OpenAICompatibleProvider(name, get("base_url"), get("api_key"), get("model"), timeout, json_mode)
+    if ptype == "anthropic":
+        return AnthropicProvider(name, get("api_key"), get("model"), timeout, workspace_id=get("workspace_id"))
+    if ptype in ("groq", "gemini"):
+        # Reuse the SDK-backed providers under a custom name with its own key and model.
+        override = s.model_copy(update={f"{ptype}_api_key": get("api_key"), f"{ptype}_model": get("model")})
+        provider = _PROVIDERS[ptype](override)
+        provider.name = name
+        return provider
+    raise ProviderError(name, "not_configured", f"unknown LLM_{name.upper()}_TYPE '{ptype}' (use: {' | '.join(_CUSTOM_TYPES)})")
 
 
 class LLMClient:
@@ -170,12 +312,8 @@ def get_llm_client(settings: Settings | None = None, rate_limit_retries: int = 0
     providers: list[Provider] = []
     errors: list[ProviderError] = []
     for name in dict.fromkeys(names):  # dedupe, keep order
-        cls = _PROVIDERS.get(name)
-        if cls is None:
-            errors.append(ProviderError(name, "not_configured", f"unknown provider (use: {', '.join(_PROVIDERS)})"))
-            continue
         try:
-            providers.append(cls(s))
+            providers.append(_build_provider(name, s))
         except ProviderError as exc:
             errors.append(exc)
     return LLMClient(providers, errors, rate_limit_retries)

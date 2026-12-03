@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
-import { useParams } from 'react-router-dom'
-import { Loader2, RefreshCw, Workflow } from 'lucide-react'
+import { useNavigate, useParams } from 'react-router-dom'
+import { Loader2, RefreshCw, Trash2, Workflow } from 'lucide-react'
 import { api, type Analysis, type DocumentDetail, type Level, type Stage3 } from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
+import { useConfirm } from '@/components/ui/confirm'
 import ProcessMap from '@/components/process/ProcessMap'
 import Stage3Section from '@/components/process/Stage3Section'
 import Stage4Section, { type Stage4Tab } from '@/components/stage4/Stage4Section'
@@ -41,6 +42,8 @@ function List({ title, items, empty }: { title: string; items: string[]; empty: 
 
 export default function DocumentView() {
   const { id } = useParams()
+  const navigate = useNavigate()
+  const confirm = useConfirm()
   const [doc, setDoc] = useState<DocumentDetail | null>(null)
   const [error, setError] = useState('')
   const [analysis, setAnalysis] = useState<Analysis | null>(null)
@@ -115,6 +118,27 @@ export default function DocumentView() {
     }
   }
 
+  async function removeDocument() {
+    if (!id || !doc) return
+    const ok = await confirm({
+      title: 'Delete document?',
+      message: (
+        <>
+          <strong>{doc.filename}</strong> and all its analyses will be permanently deleted. This cannot be undone.
+        </>
+      ),
+      confirmLabel: 'Delete',
+      destructive: true,
+    })
+    if (!ok) return
+    try {
+      await api.deleteDocument(id)
+      navigate('/')
+    } catch (e) {
+      setAnalysisError((e as Error).message)
+    }
+  }
+
   if (error) return <p className="text-sm text-red-600">{error}</p>
   if (!doc) return <p className="text-sm text-slate-500">Loading...</p>
 
@@ -144,16 +168,26 @@ export default function DocumentView() {
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-4">
         <h1 className="text-xl font-semibold">{doc.filename}</h1>
-        <Button onClick={analyze} disabled={running || status === 'loading'}>
-          {running ? (
-            <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-          ) : analysis ? (
-            <RefreshCw className="mr-2 h-4 w-4" />
-          ) : (
-            <Workflow className="mr-2 h-4 w-4" />
-          )}
-          {running ? 'Analysing...' : analysis ? 'Re-analyse' : 'Analyse process'}
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button
+            onClick={removeDocument}
+            disabled={running}
+            className="bg-white text-red-600 ring-1 ring-red-200 hover:bg-red-50"
+          >
+            <Trash2 className="mr-2 h-4 w-4" />
+            Delete
+          </Button>
+          <Button onClick={analyze} disabled={running || status === 'loading'}>
+            {running ? (
+              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+            ) : analysis ? (
+              <RefreshCw className="mr-2 h-4 w-4" />
+            ) : (
+              <Workflow className="mr-2 h-4 w-4" />
+            )}
+            {running ? 'Analysing...' : analysis ? 'Re-analyse' : 'Analyse process'}
+          </Button>
+        </div>
       </div>
 
       {navItems.length > 1 && (

@@ -39,12 +39,36 @@ React Flow (click a node for details; assumptions and missing information are li
 |---|---|
 | `GROQ_API_KEY`, `GROQ_MODEL` | Groq credentials and model name (both required to use Groq) |
 | `GEMINI_API_KEY`, `GEMINI_MODEL` | Gemini credentials and model name (both required to use Gemini) |
-| `LLM_PRIMARY_PROVIDER` | `groq` (default) or `gemini` |
+| `LLM_PRIMARY_PROVIDER` | `groq` (default), `gemini`, or the name of a custom provider (see below) |
 | `LLM_FALLBACK_PROVIDER` | Tried if the primary is rate-limited, times out, errors or is unconfigured; empty = none |
 | `LLM_TIMEOUT_SECONDS` | Per-request timeout (default 60) |
 | `ANALYSIS_MAX_CHARS` | SOP text beyond this is not sent; noted under assumptions (default 12000; keeps requests under free-tier per-request token caps) |
 
 Model names have no defaults - set them to free-tier models available on your account. Keys stay in the backend only.
+
+### Custom LLM providers (Claude, OpenAI, OpenRouter, Ollama, ...)
+Pick any name (e.g. `smart`) and define it with `LLM_<NAME>_*` variables, then use that name in
+`LLM_PRIMARY_PROVIDER` / `LLM_FALLBACK_PROVIDER`:
+
+| Variable | Purpose |
+|---|---|
+| `LLM_<NAME>_TYPE` | `openai_compatible` (any OpenAI-style endpoint), `anthropic` (Claude), `gemini` or `groq` |
+| `LLM_<NAME>_API_KEY` | API key (optional for local servers such as Ollama) |
+| `LLM_<NAME>_MODEL` | Model name (required) |
+| `LLM_<NAME>_WORKSPACE_ID` | `anthropic` only, optional; needed only if the API key is not scoped to a workspace (Anthropic returns HTTP 400 otherwise) |
+| `LLM_<NAME>_BASE_URL` | `openai_compatible` only, e.g. `https://api.openai.com/v1` (required) |
+| `LLM_<NAME>_JSON_MODE` | `openai_compatible` only; set `off` if the endpoint rejects `response_format` (default on) |
+
+Example (Claude primary, Groq fallback):
+```
+LLM_SMART_TYPE=anthropic
+LLM_SMART_API_KEY=...
+LLM_SMART_MODEL=<claude model id>
+LLM_PRIMARY_PROVIDER=smart
+LLM_FALLBACK_PROVIDER=groq
+```
+The `GROQ_*` and `GEMINI_*` variables keep working unchanged. Custom providers use plain HTTP (`httpx`), so no extra
+packages are needed. They have only been tested against mocked responses, not live endpoints.
 
 ### API
 - `POST /api/documents/{id}/analyze` - run the Process Mapper, save and return the analysis (201). Each run saves a new row.

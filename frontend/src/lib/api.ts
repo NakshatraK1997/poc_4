@@ -213,12 +213,14 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       : body.detail
     throw new Error(detail ?? `Request failed (${res.status})`)
   }
+  if (res.status === 204) return undefined as T
   return res.json() as Promise<T>
 }
 
 export const api = {
   listDocuments: () => request<DocumentSummary[]>('/api/documents'),
   getDocument: (id: string) => request<DocumentDetail>(`/api/documents/${id}`),
+  deleteDocument: (id: string) => request<void>(`/api/documents/${id}`, { method: 'DELETE' }),
   analyzeDocument: (id: string) => request<Analysis>(`/api/documents/${id}/analyze`, { method: 'POST' }),
   getAnalysis: (docId: string) => request<Analysis>(`/api/documents/${docId}/analysis`),
   runStage3: (analysisId: string) => request<Stage3>(`/api/analyses/${analysisId}/stage3`, { method: 'POST' }),
