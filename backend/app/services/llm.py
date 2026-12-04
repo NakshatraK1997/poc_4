@@ -3,6 +3,7 @@
 Built-in names: groq, gemini (GROQ_* / GEMINI_* settings). Any other name is a custom provider defined in .env as
 LLM_<NAME>_TYPE (openai_compatible | anthropic | gemini | groq), _API_KEY, _MODEL and, for openai_compatible, _BASE_URL.
 """
+import json
 import logging
 import re
 import time
@@ -166,10 +167,32 @@ def _http_post(name: str, url: str, headers: dict, payload: dict, timeout: float
         raise ProviderError(name, "error", "response was not JSON") from exc
 
 
+def _parse_extra_body(name: str, raw: str) -> dict:
+    """LLM_<NAME>_EXTRA_BODY: a JSON object merged into the request payload (empty means none)."""
+    if not raw:
+        return {}
+    try:
+        value = json.loads(raw)
+    except ValueError as exc:
+        raise ProviderError(name, "not_configured", f"LLM_{name.upper()}_EXTRA_BODY is not valid JSON") from exc
+    if not isinstance(value, dict):
+        raise ProviderError(name, "not_configured", f"LLM_{name.upper()}_EXTRA_BODY must be a JSON object")
+    return value
+
+
 class OpenAICompatibleProvider:
     """Any endpoint that speaks the OpenAI chat-completions API: OpenAI, OpenRouter, Together, Mistral, Ollama, ..."""
 
-    def __init__(self, name: str, base_url: str, api_key: str, model: str, timeout: float, json_mode: bool = True):
+    def __init__(
+        self,
+        name: str,
+        base_url: str,
+        api_key: str,
+        model: str,
+        timeout: float,
+        json_mode: bool = True,
+        extra_body: dict | None = None,
+    ):
         self.name = name
         if not base_url or not model:
             raise ProviderError(name, "not_configured", f"LLM_{name.upper()}_BASE_URL and LLM_{name.upper()}_MODEL must be set")
@@ -178,6 +201,8 @@ class OpenAICompatibleProvider:
         self._model = model
         self._timeout = timeout
         self._json_mode = json_mode
+        # Provider-specific request fields, e.g. NVIDIA's chat_template_kwargs to switch off reasoning.
+        self._extra_body = extra_body or {}
 
     def complete_json(self, system: str, user: str) -> str:
         payload: dict = {
@@ -187,6 +212,7 @@ class OpenAICompatibleProvider:
         }
         if self._json_mode:
             payload["response_format"] = {"type": "json_object"}
+        payload.update(self._extra_body)
         headers = {"Authorization": f"Bearer {self._key}"} if self._key else {}
         data = _http_post(self.name, self._url, headers, payload, self._timeout)
         try:
@@ -253,7 +279,10 @@ def _build_provider(name: str, s: Settings) -> Provider:
     timeout = s.llm_timeout_seconds
     if ptype == "openai_compatible":
         json_mode = get("json_mode").lower() not in ("off", "false", "0", "prompt_only")
-        return OpenAICompatibleProvider(name, get("base_url"), get("api_key"), get("model"), timeout, json_mode)
+        extra_body = _parse_extra_body(name, get("extra_body"))
+        return OpenAICompatibleProvider(
+            name, get("base_url"), get("api_key"), get("model"), timeout, json_mode, extra_body
+        )
     if ptype == "anthropic":
         return AnthropicProvider(name, get("api_key"), get("model"), timeout, workspace_id=get("workspace_id"))
     if ptype in ("groq", "gemini"):

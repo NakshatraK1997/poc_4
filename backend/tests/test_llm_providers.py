@@ -52,6 +52,28 @@ def test_openai_compatible_json_mode_off_and_no_key(monkeypatch):
     assert seen["headers"] == {}
 
 
+def test_openai_compatible_extra_body_is_merged(monkeypatch):
+    seen: dict = {}
+    _mock_post(monkeypatch, body={"choices": [{"message": {"content": "{}"}}]}, capture=seen)
+    extra = {"chat_template_kwargs": {"enable_thinking": False}}
+    OpenAICompatibleProvider("x", "http://h/v1", "k", "m", 5, extra_body=extra).complete_json("s", "u")
+    assert seen["json"]["chat_template_kwargs"] == {"enable_thinking": False}
+    assert seen["json"]["model"] == "m"
+
+
+def test_extra_body_from_settings_and_validation(monkeypatch):
+    monkeypatch.setenv("LLM_NV_TYPE", "openai_compatible")
+    monkeypatch.setenv("LLM_NV_BASE_URL", "http://h/v1")
+    monkeypatch.setenv("LLM_NV_MODEL", "m")
+    monkeypatch.setenv("LLM_NV_EXTRA_BODY", '{"a": 1}')
+    ok = get_llm_client(_settings(llm_primary_provider="nv"))
+    assert ok._providers[0]._extra_body == {"a": 1}
+    for bad in ("{not json", "[1]"):
+        monkeypatch.setenv("LLM_NV_EXTRA_BODY", bad)
+        client = get_llm_client(_settings(llm_primary_provider="nv"))
+        assert client._providers == [] and "EXTRA_BODY" in str(client._setup_errors[0])
+
+
 def test_anthropic_success_and_request_shape(monkeypatch):
     seen: dict = {}
     _mock_post(monkeypatch, body={"content": [{"type": "text", "text": '{"ok": 1}'}]}, capture=seen)

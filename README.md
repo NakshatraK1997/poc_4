@@ -58,6 +58,7 @@ Pick any name (e.g. `smart`) and define it with `LLM_<NAME>_*` variables, then u
 | `LLM_<NAME>_WORKSPACE_ID` | `anthropic` only, optional; needed only if the API key is not scoped to a workspace (Anthropic returns HTTP 400 otherwise) |
 | `LLM_<NAME>_BASE_URL` | `openai_compatible` only, e.g. `https://api.openai.com/v1` (required) |
 | `LLM_<NAME>_JSON_MODE` | `openai_compatible` only; set `off` if the endpoint rejects `response_format` (default on) |
+| `LLM_<NAME>_EXTRA_BODY` | `openai_compatible` only; a JSON object merged into the request, e.g. `{"chat_template_kwargs":{"enable_thinking":false}}` to switch off reasoning on NVIDIA models |
 
 Example (Claude primary, Groq fallback):
 ```

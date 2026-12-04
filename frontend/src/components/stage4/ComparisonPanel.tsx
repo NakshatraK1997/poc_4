@@ -1,7 +1,8 @@
 import { useMemo } from 'react'
-import type { FutureState, Opportunity, ProcessData, SimulationResult, StepMode } from '@/lib/api'
+import type { FutureState, Opportunity, ProcessData, ScenarioName, SimulationResult, StepMode } from '@/lib/api'
 import { Card } from '@/components/ui/card'
 import ProcessMap from '@/components/process/ProcessMap'
+import { getScenario } from './scenarioSummary'
 import { Badge, CHANGE_BADGE, CHANGE_LABEL, CHANGE_RING, ConfidenceBadge, EstimateTag, fmt, ImpactChip, oppLabel } from './shared'
 
 export default function ComparisonPanel({
@@ -9,11 +10,13 @@ export default function ComparisonPanel({
   future,
   sim,
   opps,
+  scenario,
 }: {
   process: ProcessData
   future: FutureState | null
   sim: SimulationResult | null
   opps: Opportunity[]
+  scenario: ScenarioName
 }) {
   const rings = useMemo(
     () => Object.fromEntries((future?.changes ?? []).filter((c) => CHANGE_RING[c.change]).map((c) => [c.step_id, CHANGE_RING[c.change]!])),
@@ -29,7 +32,7 @@ export default function ComparisonPanel({
   }
 
   const counts = future.changes.reduce<Record<string, number>>((m, c) => ({ ...m, [c.change]: (m[c.change] ?? 0) + 1 }), {})
-  const expected = sim?.scenarios.find((s) => s.scenario === 'expected')
+  const chosen = sim ? getScenario(sim, scenario) : null
 
   return (
     <div className="space-y-4">
@@ -47,35 +50,35 @@ export default function ComparisonPanel({
 
       <Card className="space-y-3">
         <div className="flex flex-wrap items-center gap-2">
-          <h3 className="text-sm font-medium text-slate-500">Estimated process change (expected scenario)</h3>
+          <h3 className="text-sm font-medium text-slate-500">Estimated process change ({scenario} scenario)</h3>
           <EstimateTag />
         </div>
-        {expected && sim ? (
+        {chosen && sim ? (
           <>
             <div className="flex flex-wrap items-center gap-2">
-              <ImpactChip label="Time" level={expected.time_impact} />
-              <ImpactChip label="Effort" level={expected.effort_impact} />
-              <ImpactChip label="Efficiency" level={expected.efficiency_impact} />
-              <ConfidenceBadge level={expected.confidence} />
+              <ImpactChip label="Time" level={chosen.time_impact} />
+              <ImpactChip label="Effort" level={chosen.effort_impact} />
+              <ImpactChip label="Efficiency" level={chosen.efficiency_impact} />
+              <ConfidenceBadge level={chosen.confidence} />
             </div>
-            <p className="text-sm text-slate-700">{expected.summary}</p>
-            {expected.quantified && sim.current_minutes !== null ? (
+            <p className="text-sm text-slate-700">{chosen.summary}</p>
+            {chosen.quantified && sim.current_minutes !== null ? (
               <p className="text-sm">
-                Process time on steps with stated durations: {fmt(sim.current_minutes, ' min')} &rarr; {fmt(expected.quantified.future_minutes, ' min')}{' '}
-                <span className="text-xs text-emerald-700">({fmt(expected.quantified.saved_pct, '%')} improvement)</span>
+                Process time on steps with stated durations: {fmt(sim.current_minutes, ' min')} &rarr; {fmt(chosen.quantified.future_minutes, ' min')}{' '}
+                <span className="text-xs text-emerald-700">({fmt(chosen.quantified.saved_pct, '%')} improvement)</span>
               </p>
             ) : (
               <p className="text-sm text-slate-500">Minutes saved: unavailable (the SOP states no usable step durations).</p>
             )}
             <p className="text-sm">
-              Assumed reduction: time <strong>{fmt(expected.time_reduction_pct, '%')}</strong>, effort <strong>{fmt(expected.effort_reduction_pct, '%')}</strong>
-              {expected.savings?.time_saved_minutes_per_case != null && expected.savings.future_time_minutes_per_case != null && (
+              Assumed reduction: time <strong>{fmt(chosen.time_reduction_pct, '%')}</strong>, effort <strong>{fmt(chosen.effort_reduction_pct, '%')}</strong>
+              {chosen.savings?.time_saved_minutes_per_case != null && chosen.savings.future_time_minutes_per_case != null && (
                 <span className="text-xs text-slate-600">
-                  {' '}| time per case: {fmt(sim.inputs.time_minutes_per_case, ' min')} &rarr; {fmt(expected.savings.future_time_minutes_per_case, ' min')}
+                  {' '}| time per case: {fmt(sim.inputs.time_minutes_per_case, ' min')} &rarr; {fmt(chosen.savings.future_time_minutes_per_case, ' min')}
                 </span>
               )}
-              {expected.savings?.monthly_cost_saved != null && (
-                <span className="text-xs text-emerald-700"> | {fmt(expected.savings.monthly_cost_saved)} saved per month</span>
+              {chosen.savings?.monthly_cost_saved != null && (
+                <span className="text-xs text-emerald-700"> | {fmt(chosen.savings.monthly_cost_saved)} saved per month</span>
               )}
             </p>
             {sim.unavailable[0] && <p className="text-xs text-slate-500">{sim.unavailable[0]}</p>}

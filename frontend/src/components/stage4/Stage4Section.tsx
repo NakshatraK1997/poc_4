@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { AlertTriangle } from 'lucide-react'
-import { api, type ProcessData, type SimulationInputs, type Stage3, type Stage4 } from '@/lib/api'
+import { api, type ProcessData, type ScenarioName, type SimulationInputs, type Stage3, type Stage4 } from '@/lib/api'
 import { Card } from '@/components/ui/card'
 import { cn } from '@/lib/utils'
 import AssessmentPanel from './AssessmentPanel'
@@ -8,6 +8,7 @@ import ComparisonPanel from './ComparisonPanel'
 import DashboardPanel from './DashboardPanel'
 import FutureStatePanel from './FutureStatePanel'
 import SimulationPanel, { type Progress } from './SimulationPanel'
+import { DEFAULT_SCENARIO } from './scenarioSummary'
 import { ErrorCard } from './shared'
 
 export type Stage4Tab = 'simulation' | 'future' | 'comparison' | 'assessment'
@@ -34,6 +35,8 @@ export default function Stage4Section({
   const [data, setData] = useState<Stage4 | null>(null)
   const [progress, setProgress] = useState<Progress>(null)
   const [futureRunning, setFutureRunning] = useState(false)
+  // The one selected scenario shared by every simulation view; lives here so it survives tab switches and re-renders.
+  const [scenario, setScenario] = useState<ScenarioName>(DEFAULT_SCENARIO)
   const [error, setError] = useState<{ message: string; retry?: () => void } | null>(null)
 
   const opps = useMemo(() => stage3?.opportunities?.opportunities ?? [], [stage3])
@@ -132,7 +135,7 @@ export default function Stage4Section({
           {tab === 'simulation' && (
             <div className="space-y-4">
               <SimulationPanel accepted={accepted} saved={data?.simulation?.inputs ?? null} hasResult={!!data?.simulation} progress={progress} onGenerate={generateAll} />
-              <DashboardPanel sim={data?.simulation ?? null} />
+              <DashboardPanel sim={data?.simulation ?? null} processName={process.title} selected={scenario} onSelect={setScenario} />
             </div>
           )}
           {tab === 'future' && (
@@ -144,7 +147,7 @@ export default function Stage4Section({
               onGenerate={generateFuture}
             />
           )}
-          {tab === 'comparison' && <ComparisonPanel process={process} future={data?.future_state ?? null} sim={data?.simulation ?? null} opps={opps} />}
+          {tab === 'comparison' && <ComparisonPanel process={process} future={data?.future_state ?? null} sim={data?.simulation ?? null} opps={opps} scenario={scenario} />}
           {tab === 'assessment' && <AssessmentPanel analysisId={analysisId} summary={data?.summary ?? null} />}
         </>
       )}
